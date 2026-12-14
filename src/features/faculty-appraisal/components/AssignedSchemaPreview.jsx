@@ -431,6 +431,29 @@ export default function AssignedSchemaPreview({ assignment, academicYear, school
     ay: academicYear,
   });
 
+  const buildDynamicTotals = () => {
+    const partTotals = partSummaries.map((p) => ({
+      part: p.label,
+      score: Number(p.score.toFixed(2)),
+      max: Number(p.max || 0),
+    }));
+    const findPartScore = (needle, fallbackIdx) => {
+      const hit = partTotals.find((p) => String(p.part || '').trim().toLowerCase().startsWith(needle));
+      if (hit) return hit.score;
+      return fallbackIdx !== null && partTotals[fallbackIdx] ? partTotals[fallbackIdx].score : 0;
+    };
+    return {
+      form_family: assignment,
+      partTotals,
+      partATotal: findPartScore('part a', 0),
+      partBTotal: findPartScore('part b', 1),
+      partCTotal: findPartScore('part c', 2),
+      partDTotal: findPartScore('part d', 3),
+      grandTotal: Number(grandScore.toFixed(2)),
+      grandMax: Number(grandMax || 0),
+    };
+  };
+
   const saveDraft = async () => {
     if (locked || !current || current.error) return;
     setSaveState({ saving: true, savedFor: null, error: '' });
@@ -441,7 +464,7 @@ export default function AssignedSchemaPreview({ assignment, academicYear, school
         academicYear,
         form,
         docs,
-        totals: {},
+        totals: buildDynamicTotals(),
       });
       setSaveState({ saving: false, savedFor: sectionTab, error: '' });
     } catch (error) {
@@ -557,7 +580,7 @@ ${DYNAMIC_REPORT_PRINT_SCRIPT}
         facultyEmail: facultyEmailFromSession(),
         academicYear,
         form,
-        totals: {},
+        totals: buildDynamicTotals(),
         docs: submissionDocs,
         submitterProfile: submitterProfileFromSession(),
       });
