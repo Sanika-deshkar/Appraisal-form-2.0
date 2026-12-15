@@ -16,7 +16,7 @@ import { clearUserSession, getActiveAcademicYear, getSessionItem, normalizeAcade
 import { PreviousYearReportViewer } from "../../features/previousYearReport";
 import { isLegacyTwoPartAcademicYear } from "../../features/faculty-appraisal/forms/standard/legacyPreviousYearReportUtils";
 
-import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, normalizeHierarchyText, schoolVisualMeta } from "../../constants/universityHierarchy";
+import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, isCisrSchool, normalizeHierarchyText, schoolVisualMeta } from "../../constants/universityHierarchy";
 import { canReviewerRejectProfile, getDeanTrack, getSchoolKey, profileFromsessionStorage, rejectedStatusFor, visiblePreviousReviewRoles, isAppraisalFinalisedByVc, isPendingReviewStatusFor, reviewListFrom } from "../../utils/hierarchy";
 import { NonTeachingAuthorityReviewPanel } from "./nonTeaching/NonTeachingStaffDashboard";
 import { n, pct, grade, RO } from "../../features/faculty-appraisal/shared";

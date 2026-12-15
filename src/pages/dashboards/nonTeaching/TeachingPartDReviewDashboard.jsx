@@ -10,7 +10,7 @@ import { fetchPartDRegistrarQueue, submitPartDRegistrarReview } from "../../../s
 import { getActiveAcademicYear } from "../../../auth/session";
 import { roleLabel } from "../../../utils/hierarchy";
 import AppraisalHeaderImage from "../../../components/AppraisalHeaderImage";
-import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, getSchoolByValue, normalizeHierarchyText, schoolVisualMeta } from "../../../constants/universityHierarchy";
+import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, getSchoolByValue, isCisrSchool, normalizeHierarchyText, schoolVisualMeta } from "../../../constants/universityHierarchy";
 import { useSchools } from "../../../services/schoolsService";
 
 // Registrar-only queue for Part D (Leave & Attendance) of teaching-staff forms (Faculty/HOD/
@@ -229,7 +229,7 @@ export default function TeachingPartDReviewDashboard({ accent = "#155e75", acade
     const timer = setTimeout(() => {
       if (selected) {
         const initialLeave = selected.leaveManagement || selected.leave_management || [];
-        setLeaveManagement(JSON.parse(JSON.stringify(initialLeave)));
+        setLeaveRows(JSON.parse(JSON.stringify(initialLeave)));
         if (isPartDReviewed(selected)) {
           setScore(partDScoreForInput(selected));
           setRemarks(selected.registrarPartDRemarks || selected.registrar_part_d_remarks || "");
@@ -238,13 +238,12 @@ export default function TeachingPartDReviewDashboard({ accent = "#155e75", acade
           setRemarks("");
         }
       } else {
-        setLeaveManagement([]);
+        setLeaveRows([]);
         setScore("");
         setRemarks("");
       }
       setSaveError("");
       setEditing(false);
-      setLeaveRows(selected?.leaveManagement || selected?.leave_management || []);
     }, 0);
     return () => clearTimeout(timer);
   }, [
