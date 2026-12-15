@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { getSnapshotVersion, setSnapshotVersion } from "./snapshotVersionStore";
 import { isDynamicAppraisalForm, submittedDynamicForm, readDynamicAppraisalResponse } from '../utils/dynamicAppraisalData';
 import { saveDynamicAppraisalDraft, submitDynamicAppraisal } from './dynamicAppraisalPersistence';
 import { storeUserSession } from "../auth/session";
@@ -394,6 +395,9 @@ export const loadAppraisalSnapshot = async ({ facultyEmail, academicYear }) =>{
  const data = await api.get("/appraisal/snapshot", {
  params: { academic_year: academicYear },
  });
+ if (data?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, data.version);
+ }
  return data?.payload ?? data ?? null;
  } catch (err) {
  if ((err?.statusCode || err?.response?.status || err?.status) === 404) return null;
@@ -416,8 +420,10 @@ export const saveAppraisalDraftSection = async ({
 
  if (isDynamicAppraisalForm(form)) return saveDynamicAppraisalDraft({ facultyEmail: email, academicYear, form, docs, totals, submitterProfile, sectionSaveStatus });
 
- return api.put("/appraisal/snapshot", {
+ const expectedVersion = getSnapshotVersion(email, academicYear);
+ const res = await api.put("/appraisal/snapshot", {
  academic_year: academicYear,
+ ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
  payload: {
  form: { ...form, sectionSaveStatus },
  totals,
@@ -426,6 +432,10 @@ export const saveAppraisalDraftSection = async ({
  },
  docs: normalizeDocsMap(docs),
  });
+ if (res?.version != null) {
+   setSnapshotVersion(email, academicYear, res.version);
+ }
+ return res;
 };
 
 export const docsToRows = (docs, facultyEmail, academicYear) =>{
@@ -1906,8 +1916,10 @@ export const submitAppraisal = async ({
  submitter_profile: submitterProfile || activeProfile,
  };
 
- await api.put("/appraisal/snapshot", {
+ const expectedVersion = getSnapshotVersion(facultyEmail, academicYear);
+ const snapRes = await api.put("/appraisal/snapshot", {
  academic_year: academicYear,
+ ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
  payload: {
  form,
  totals,
@@ -1917,9 +1929,14 @@ export const submitAppraisal = async ({
  },
  docs: normalizeDocsMap(docs),
  });
+ if (snapRes?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, snapRes.version);
+ }
 
+ const nextExpectedVersion = getSnapshotVersion(facultyEmail, academicYear);
  const submitWithWorkflow = {
   ...basePayload,
+  ...(nextExpectedVersion !== undefined ? { expected_version: nextExpectedVersion } : {}),
   totals: legacyTotalsForSubmit(totals),
   status: workflowStatus,
   workflow_status: workflowStatus,
@@ -1929,7 +1946,10 @@ export const submitAppraisal = async ({
  };
 
  try {
- await api.post("/appraisal/submit", submitWithWorkflow);
+ const subRes = await api.post("/appraisal/submit", submitWithWorkflow);
+ if (subRes?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, subRes.version);
+ }
  } catch (err) {
  const canRetry = [400, 422, 500].includes(err?.response?.status || err?.statusCode);
  if (!canRetry) throw err;

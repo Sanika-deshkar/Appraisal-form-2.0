@@ -1,4 +1,5 @@
 import { api } from './api';
+import { getSnapshotVersion, setSnapshotVersion } from './snapshotVersionStore';
 import { getReviewChain, pendingStatusFor } from '../utils/hierarchy';
 import { filesForDocValue } from '../utils/appraisalFormUtils';
 
@@ -25,6 +26,9 @@ export async function loadDynamicAppraisalSnapshot({ facultyEmail, academicYear 
   validateScope({ facultyEmail, academicYear });
   try {
     const data = await api.get('/appraisal/snapshot', { params: { academic_year: academicYear } });
+    if (data?.version != null) {
+      setSnapshotVersion(facultyEmail, academicYear, data.version);
+    }
     return data?.payload ?? data ?? null;
   } catch (error) {
     if ((error?.statusCode || error?.response?.status || error?.status) === 404) return null;
@@ -34,11 +38,17 @@ export async function loadDynamicAppraisalSnapshot({ facultyEmail, academicYear 
 
 export async function saveDynamicAppraisalDraft({ facultyEmail, academicYear, form, docs = {}, totals = {}, submitterProfile, sectionSaveStatus = {} }) {
   validateScope({ facultyEmail, academicYear });
-  return api.put('/appraisal/snapshot', {
+  const expectedVersion = getSnapshotVersion(facultyEmail, academicYear);
+  const res = await api.put('/appraisal/snapshot', {
     academic_year: academicYear,
+    ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
     payload: { form: { ...form, sectionSaveStatus }, totals, submitterProfile, savedAt: new Date().toISOString() },
     docs: documents(docs),
   });
+  if (res?.version != null) {
+    setSnapshotVersion(facultyEmail, academicYear, res.version);
+  }
+  return res;
 }
 
 export async function submitDynamicAppraisal({ facultyEmail, academicYear, form, totals = {}, docs = {}, submitterProfile, activeProfile }) {
@@ -48,16 +58,28 @@ export async function submitDynamicAppraisal({ facultyEmail, academicYear, form,
   const nextReviewer = chain[0] || '';
   const status = nextReviewer ? pendingStatusFor(nextReviewer) : 'Submitted';
   const normalizedDocs = documents(docs);
-  await api.put('/appraisal/snapshot', {
+  const expectedVersion = getSnapshotVersion(facultyEmail, academicYear);
+  const snapRes = await api.put('/appraisal/snapshot', {
     academic_year: academicYear,
+    ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
     payload: { form, totals, submitterProfile: profile, submittedAt: new Date().toISOString(), submitted: true },
     docs: normalizedDocs,
   });
+  if (snapRes?.version != null) {
+    setSnapshotVersion(facultyEmail, academicYear, snapRes.version);
+  }
+  const nextExpectedVersion = getSnapshotVersion(facultyEmail, academicYear);
   // Send custom keys exactly as stored. Never retry using Standard/Creative
   // field mappings, legacy totals, or a payload without the approval chain.
-  return api.post('/appraisal/submit', {
-    academic_year: academicYear, form, totals, docs: normalizedDocs,
+  const subRes = await api.post('/appraisal/submit', {
+    academic_year: academicYear,
+    ...(nextExpectedVersion !== undefined ? { expected_version: nextExpectedVersion } : {}),
+    form, totals, docs: normalizedDocs,
     submitter_profile: profile, status, workflow_status: status,
     next_reviewer: nextReviewer, next_reviewer_role: nextReviewer, review_chain: chain,
   });
+  if (subRes?.version != null) {
+    setSnapshotVersion(facultyEmail, academicYear, subRes.version);
+  }
+  return subRes;
 }

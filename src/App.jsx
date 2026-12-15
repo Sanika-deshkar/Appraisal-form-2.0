@@ -2,6 +2,7 @@ import { lazy, Suspense, useState, useEffect } from "react";
 import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import ProtectedRoute from "./auth/ProtectedRoute";
 import ErrorBoundary from "./components/ErrorBoundary";
+import MaintenanceBanner from "./components/MaintenanceBanner";
 import { getActiveAcademicYear, normalizeRole, setActiveAcademicYear, storeUserSession } from "./auth/session";
 import { APP_INFO } from "./constants/formConfig";
 import { getMe } from "./services/authService";
@@ -196,6 +197,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <MaintenanceBanner />
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<Login />} />
