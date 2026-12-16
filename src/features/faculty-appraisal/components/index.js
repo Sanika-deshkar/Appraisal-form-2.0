@@ -4,7 +4,7 @@ export * from "./formPrimitives";
 export { SectionCard as SC } from "./formPrimitives";
 export * from "./formPrimitiveStyles";
 export * from "./summaryUi";
-export { default as SchemaSectionTable, SchemaFieldCell } from "./SchemaSectionTable";
+export { default as SchemaSectionTable, SchemaFieldCell, calculateRowScore, calculateSectionTotal } from "./SchemaSectionTable";
 export {
   default as SummaryOtherInfoField,
 } from "../../../components/SummaryOtherInfoField";

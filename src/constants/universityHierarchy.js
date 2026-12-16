@@ -23,9 +23,11 @@ const normalizeBoolean = (value, fallback = false) => {
 // data-normalization time, not at routing time - getReviewChain must always read the resulting
 // `approvalChain` array as-is, never reconstruct it from the booleans itself.
 const withApprovalChain = (school) => {
-  if (!school.track) return school; // CISR (and anything track-less): leave untouched.
+  if (!school.track && !school.deanTrack) return school; // CISR (and anything track-less): leave untouched.
   const normalizedSchool = {
     ...school,
+    track: school.track || school.deanTrack,
+    deanTrack: school.deanTrack || school.track,
     hasHod: normalizeBoolean(school.hasHod ?? school.has_hod, false),
     hasDirector: normalizeBoolean(school.hasDirector ?? school.has_director, true),
   };

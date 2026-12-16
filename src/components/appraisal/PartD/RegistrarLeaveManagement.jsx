@@ -6,21 +6,43 @@ const PART_D_MAX = 25;
 // Registrar-only editable scoring for Part D (Leave & Attendance Management). This is the one
 // place Part D is ever scored - it never routes to HOD/Director/Dean for scoring, only for
 // read-only visibility (see LeaveManagementReadOnly.jsx).
-export default function RegistrarLeaveManagement({ ctx, score, remarks, onScoreChange, onRemarksChange, disabled, editing = false, onRowsChange }) {
-  const rows = Array.isArray(ctx.leaveManagement) ? ctx.leaveManagement : [];
+export default function RegistrarLeaveManagement({
+  ctx = {},
+  score,
+  remarks,
+  onScoreChange,
+  onRemarksChange,
+  disabled,
+  editing = false,
+  onRowsChange,
+  onLeaveManagementChange,
+}) {
+  const notifyRows = onRowsChange || onLeaveManagementChange;
+  const isEditing = Boolean(editing || onLeaveManagementChange);
+  const rawRows = Array.isArray(ctx?.leaveManagement) ? ctx.leaveManagement : [];
+  const rows = rawRows.length ? rawRows : isEditing ? [{}] : [];
   const sectionEmpty = isSectionEmpty("leaveManagement", rows);
-  const field = (row, index, key, label) => editing ? (
-    <input aria-label={`${label}, row ${index + 1}`} type={key === "managementRating" ? "text" : "number"} min={0}
-      value={row[key] ?? ""} disabled={disabled}
-      onChange={(event) => onRowsChange?.(rows.map((item, position) => position === index ? { ...item, [key]: event.target.value } : item))}
-      style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: 8, border: "1px solid #dbe3ef", borderRadius: 6, font: "inherit" }} />
+
+  const field = (row, index, key, label) => isEditing ? (
+    <input
+      aria-label={`${label}, row ${index + 1}`}
+      type={key === "managementRating" ? "text" : "number"}
+      min={0}
+      value={row[key] ?? ""}
+      disabled={disabled}
+      onChange={(event) => {
+        const val = event.target.value;
+        notifyRows?.(rows.map((item, position) => position === index ? { ...item, [key]: val } : item));
+      }}
+      style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: 8, border: "1px solid #dbe3ef", borderRadius: 6, font: "inherit" }}
+    />
   ) : (row[key] ?? "-");
 
   return (
     <section className="registrar-part-d">
       <h3>Part D - Leave &amp; Attendance Management</h3>
       <div>
-        {sectionEmpty && !editing ? (
+        {sectionEmpty && !isEditing ? (
           <table style={{ ...T, minWidth: 0, tableLayout: "fixed" }}>
             <tbody>
               <EmptySectionRow colSpan={5} />

@@ -11,7 +11,6 @@ import { isNonTeachingRole, normalizeNonTeachingRole, readReportsToRegistrarFlag
 const ENGINEERING = DEAN_TRACKS.ENGINEERING;
 const NON_ENGINEERING = DEAN_TRACKS.NON_ENGINEERING;
 const CISR = DEAN_TRACKS.CISR;
-
 const normalizeText = normalizeHierarchyText;
 
 export const normalizeRoleForWorkflow = (role) => {
@@ -58,6 +57,9 @@ export const getDeanTrack = (profile = {}) => {
   if (rawSchool === "engineering") {
     return ENGINEERING;
   }
+  if (rawSchool === "cisr" || isCisrSchool(profile.school)) {
+    return CISR;
+  }
 
   // getSchoolHierarchy already resolves aliases/partial names robustly (see
   // getSchoolByValue in universityHierarchy.js) - trust it instead of re-deriving the track
@@ -68,6 +70,10 @@ export const getDeanTrack = (profile = {}) => {
   const combined = normalizeText(`${profile.school || ""} ${profile.department || ""} ${profile.designation || ""} ${profile.email || ""}`);
   if (combined.includes("cisr") || combined.includes("interdisciplinary studies and research") || combined.includes("center head") || combined.includes("centre head")) {
     return CISR;
+  }
+
+  if (combined.includes("non engineering") || combined.includes("nonengineering") || combined.includes("commerce") || combined.includes("media") || combined.includes("humanities") || combined.includes("social sciences") || combined.includes("design") || combined.includes("applied arts") || combined.includes("socm") || combined.includes("somcs") || combined.includes("sohss") || combined.includes("sod") || combined.includes("soaa") || combined.includes("soa")) {
+    return NON_ENGINEERING;
   }
 
   return ENGINEERING;
@@ -87,7 +93,7 @@ const configuredReviewChainForSchool = (school) => {
 };
 
 const teachingReviewChainFor = (profile = {}) => {
-  if (getSchoolKey(profile.school) === "CISR") {
+  if (getSchoolKey(profile.school) === "CISR" || isCisrSchool(profile.school)) {
     return ["center_head", "vc"];
   }
 

@@ -79,6 +79,9 @@ The application maps users to the correct appraisal form and review path using s
 
 ## Getting Started
 
+> **Full Localhost Demo (Zero-Postgres, Auto-Seeded Dummy Data):**
+> Start the backend demo server from `Faculty_appraisal` with `python scripts/local_demo/run_backend.py` (auto-creates a 2-year dummy SQLite DB with 25 synthetic accounts, password `Demo@1234`, 2FA disabled), create `.env.local` here with `VITE_API_BASE_URL=http://localhost:8000/api/v1` and `VITE_KEYCLOAK_URL=`, then run `npm install && npm run dev -- --port 5173`. See `Faculty_appraisal/Docs/LOCAL_DEMO_SETUP.md` for all demo accounts and Admin Panel setup.
+
 ### Prerequisites
 
 Install:
@@ -192,9 +195,11 @@ docker run -p 8080:8080 faculty-appraisal-frontend
 ## Configuration Notes
 
 - App-level constants such as default academic year and portal name are defined in `src/constants/formConfig.js`.
-- University schools, dean tracks, department routing, and aliases are shaped by `src/constants/universityHierarchy.js`, but the actual school/department list is not hardcoded there — it's fetched live from the backend and is admin/Director-configurable, so treat that file as the schema/helpers, not the source of truth for what schools currently exist.
-- Form-type routing is defined in `src/constants/formRouting.js`.
+- `src/constants/universityHierarchy.js` shapes university schools, dean tracks, department routing, and aliases, while the live school/department catalog is fetched from the backend.
+- Form-type routing is defined in `src/constants/formRouting.js` (including Dynamic Form Builder schemas).
 - API communication is centralized through `src/services/api.js`.
+- Scheduled server maintenance alerts (top marquee banner + OS desktop popup) live in `src/components/common/MaintenanceBanner.jsx`.
+- Stale-tab overwrite protection (optimistic concurrency locking, `HTTP 409 Conflict`) is tracked per tab in `src/utils/snapshotVersionStore.js`.
 - Full appraisal report generation is handled in `src/utils/fullFormReport.js`.
 
 ## Quality Checks
@@ -210,6 +215,7 @@ npm run check:integrity
 
 ## Repository Notes
 
+- **New Maintainers & AI Agents:** Read [AGENTS.md](AGENTS.md) (and `Faculty_appraisal/Docs/HANDOVER_GUIDE.md`) before making changes or deploying.
 - Do not commit local `.env` files or private credentials.
 - Keep scoring changes centralized in the shared utility files where possible.
 - When adding a new role, school, or appraisal path, update both hierarchy routing and dashboard/report behavior.

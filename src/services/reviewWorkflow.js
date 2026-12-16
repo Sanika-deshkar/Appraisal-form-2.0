@@ -957,12 +957,20 @@ const normalizeQueueItem = (item = {}) => {
     vcRemarks: firstValue(reviewSummary.vcRemarks),
     // Part D routes to the Registrar independently of the A/B/C/E chain above - see
     // partDReleaseGateApplies in utils/hierarchy.js and backend_changes_requied.md.
-    partDStatus: partDValue("part_d_status", "partDStatus"),
-    registrarPartDScore: numberValue(partDValue("registrar_part_d_score", "registrarPartDScore")),
-    registrarPartDRemarks: partDValue("registrar_part_d_remarks", "registrarPartDRemarks"),
-    registrarPartDReviewedAt: partDValue("registrar_part_d_reviewed_at", "registrarPartDReviewedAt"),
+    partDStatus: partDValue("part_d_status", "partDStatus") || firstValue(item.part_d_status, item.partDStatus),
+    registrarPartDScore: numberValue(partDValue("registrar_part_d_score", "registrarPartDScore") || firstValue(item.registrar_part_d_score, item.registrarPartDScore, item.registrar_part_d, item.registrarPartD, reviewSummary.registrarPartDScore, reviewSummary.registrarPartD)),
+    registrarPartDRemarks: firstValue(partDValue("registrar_part_d_remarks", "registrarPartDRemarks"), item.registrar_part_d_remarks, item.registrarPartDRemarks, item.registrar_remarks, item.registrarRemarks, reviewSummary.registrarPartDRemarks, reviewSummary.registrarRemarks),
+    registrarPartDReviewedAt: firstValue(partDValue("registrar_part_d_reviewed_at", "registrarPartDReviewedAt"), item.registrar_part_d_reviewed_at, item.registrarPartDReviewedAt),
+    hasRegistrarPartDScore: Boolean(
+      item.has_registrar_part_d_score ||
+      item.hasRegistrarPartDScore ||
+      item.registrar_part_d_reviewed_at ||
+      item.registrarPartDReviewedAt ||
+      firstValue(item.registrar_part_d_score, item.registrarPartDScore, item.registrar_part_d, item.registrarPartD, reviewSummary.registrarPartDScore, reviewSummary.registrarPartD) !== ""
+    ),
+    registrarPartDLeaveManagement: partDLeaveManagement?.registrar_part_d_leave_management || partDLeaveManagement?.registrarPartDLeaveManagement || item.registrar_part_d_leave_management || item.registrarPartDLeaveManagement || reviewSummary.registrarPartDLeaveManagement,
     // Registrar corrections are stored outside the faculty's immutable submission.
-    leaveManagement: partDLeaveManagement?.registrar_part_d_leave_management || partDLeaveManagement?.registrarPartDLeaveManagement || partDLeaveManagement?.leaveManagement || partDLeaveManagement?.leave_management || [],
+    leaveManagement: partDLeaveManagement?.registrar_part_d_leave_management || partDLeaveManagement?.registrarPartDLeaveManagement || partDLeaveManagement?.leaveManagement || partDLeaveManagement?.leave_management || item.registrar_part_d_leave_management || item.registrarPartDLeaveManagement || reviewSummary.registrarPartDLeaveManagement || item.leaveManagement || item.leave_management || (item.payload?.form?.leaveManagement) || [],
   };
 };
 
@@ -1078,17 +1086,23 @@ export const submitPartDRegistrarReview = async ({
   score = 0,
   remarks = "",
   leaveManagement,
+  leave_management,
 }) => {
   if (!subjectEmail) {
     throw new Error("Missing subject email for Part D review.");
   }
 
-  return await api.post(`/dashboard/part-d-release/${encodeURIComponent(subjectEmail)}`, {
+  const payload = {
     registrar_part_d_score: n(score),
-    remarks,
-    ...(leaveManagement ? { leave_management: leaveManagement } : {}),
+    remarks: remarks || "",
     academic_year: academicYear || getActiveAcademicYear() || APP_INFO.DEFAULT_AY || "2026-2027",
-  });
+  };
+  const leaveRows = leaveManagement || leave_management;
+  if (Array.isArray(leaveRows)) {
+    payload.leave_management = leaveRows;
+  }
+
+  return await api.post(`/dashboard/part-d-release/${encodeURIComponent(subjectEmail)}`, payload);
 };
 
 const workflowForwardingFor = (role, subjectProfile = {}) => {

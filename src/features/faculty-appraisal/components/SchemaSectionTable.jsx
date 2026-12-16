@@ -1,47 +1,120 @@
-/**
- * SchemaSectionTable — schema-driven renderer for one appraisal form section.
- *
- * The top-level `SchemaSectionTable` default export is scaffolding, not wired into
- * any route yet. `SchemaFieldCell`, however, is used directly by
- * AssignedSchemaPreview.jsx to render custom (admin-built) forms for faculty.
- * StandardMyAppraisal.jsx, CreativeSchoolAppraisalForm.jsx and PartA-D/*.jsx remain
- * the live, hand-coded forms for the built-in form families.
- *
- * Every visual primitive below (T/TH/TD/TDC/TDS style objects, TI, RO, DocCell,
- * ViewCell, RowButtons, the raw <select> styling, the HOD/Director score-input
- * styling, the "delete only removes the last row" convention) is copied from the
- * existing hand-coded forms rather than redesigned — see the imports.
- *
- * Field/column `type` is the closed enum from the task spec:
- *   text | textarea | number | integer | date | dropdown | conditionalText |
- *   checkbox | computed | file | table
- * A field of type "table" on a section describes the per-row grid (its `columns`
- * array is the column list); any other fields on the section are singular,
- * non-tabular inputs rendered above the grid.
- *
- * Scoring is intentionally NOT computed generically here — the task requires every
- * existing scoring formula to be ported verbatim from utils/appraisalFormUtils.js,
- * keyed by section code, not re-derived from field metadata. Callers pass the
- * already-computed section score in via `sectionScore`.
- */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { clampScore, maskDateDDMMYYYY } from "../../../utils/appraisalFormUtils";
-import { T, TH, TH_HOD, TH_DIR, TH_DEAN, TH_VC, TD, TDC, TDS, TDS_HOD, TDS_DIR, TDS_DEAN, TDS_VC } from "./formPrimitiveStyles";
+import {
+  clampReviewScore,
+  clampScore,
+  consultancyGuidelineScore,
+  courseFileRowScore,
+  externalProjectGuidelineScore,
+  feedbackRowScore,
+  isValidDDMMYYYY,
+  lectureGuidelineScore,
+  maskDateDDMMYYYY,
+  researchGuidanceScore,
+  societyRowLocked,
+  societyRowScore,
+} from "../utils";
+import { incompleteTableRows } from "../utils/schemaValidation";
+import {
+  T,
+  TH,
+  TH_HOD,
+  TH_DIR,
+  TH_DEAN,
+  TH_VC,
+  TD,
+  TDC,
+  TDS,
+  TDS_HOD,
+  TDS_DIR,
+  TDS_DEAN,
+  TDS_VC,
+} from "./formPrimitiveStyles";
 import { SectionCard as SC, RowButtons, DocCell, ViewCell, EmptySectionRow } from "./formPrimitives";
-import { TI, RO } from "../shared";
+import { n, RO, TI } from "../shared";
 
-// Custom-built dropdown for "dropdown"/"conditionalText" fields. A plain <select>'s
-// option list is native OS/browser chrome (Chromium in particular ignores almost
-// every CSS property on <option>), so it can't be made to match the app's own
-// panel/hover styling — this renders the open menu as a normal styled <div> instead.
+const PART_ACCENTS = {
+  partA: "#4f46e5",
+  partB: "#7c3aed",
+  partC: "#0f766e",
+  partD: "#0891b2",
+  partE: "#d97706",
+};
+
+/**
+ * Calculates score for a single row given the section key, column definition, and row data.
+ */
+export function calculateRowScore(sectionKey, field, row = {}, col = {}) {
+  const sKey = String(sectionKey || "").toLowerCase();
+  const max = col.maxMarks ?? col.rowMax ?? field?.rowMax ?? 10;
+
+  if (sKey === "lectures" || sKey.includes("teaching_process")) {
+    return lectureGuidelineScore(row.planned, row.conducted, max);
+  }
+  if (sKey === "coursefile" || sKey.includes("course_file")) {
+    return courseFileRowScore(row.details ?? row.compliance, max);
+  }
+  if (sKey === "feedback" || sKey.includes("student_feedback")) {
+    return feedbackRowScore(row.fb1, row.fb2, max);
+  }
+  if (sKey === "projects2" || sKey === "externalprojects" || sKey.includes("external_research_project")) {
+    return externalProjectGuidelineScore(row.amount, row.role, row.status);
+  }
+  if (sKey === "proposals" || sKey.includes("research_proposal")) {
+    return consultancyGuidelineScore(row.amount, row.duration);
+  }
+  if (sKey === "research" || sKey.includes("research_guidance")) {
+    return researchGuidanceScore(row.degree, row.status);
+  }
+  if (sKey === "society" || sKey.includes("social_contribution")) {
+    return societyRowScore(row.label ?? row.activity, row.score, max);
+  }
+
+  // Generic numeric score
+  const entered = row[col.name] ?? row[col.key] ?? row.score ?? row.selfScore;
+  if (entered !== undefined && entered !== null && entered !== "") {
+    const parsed = n(entered);
+    return max ? clampScore(parsed, max) : parsed;
+  }
+
+  return 0;
+}
+
+/**
+ * Computes section total for a list of rows
+ */
+export function calculateSectionTotal(section, rows = []) {
+  if (!section || !Array.isArray(rows)) return 0;
+  const sKey = section.section_key || section.sectionKey || section.code || "";
+  const secMax = section.maxMarks ?? section.max_marks ?? 0;
+
+  const total = rows.reduce((acc, row) => {
+    if (!row || typeof row !== "object") return acc;
+    if (sKey === "society" && societyRowLocked(row)) return acc;
+
+    // Check if row has explicit score
+    const explicitScore = row.score ?? row.selfScore ?? row.self_score;
+    if (explicitScore !== undefined && explicitScore !== null && explicitScore !== "") {
+      return acc + n(explicitScore);
+    }
+
+    // Otherwise calculate from first computed or numeric column
+    const tableField = (section.fields || []).find((f) => f.type === "table");
+    const scoreCol = (tableField?.columns || []).find((c) => c.type === "computed" || c.name?.toLowerCase().includes("score"));
+    if (scoreCol) {
+      return acc + calculateRowScore(sKey, tableField, row, scoreCol);
+    }
+
+    return acc;
+  }, 0);
+
+  return secMax > 0 ? clampScore(total, secMax) : total;
+}
+
 const DROPDOWN_TRANSITION_MS = 160;
 
 function SchemaDropdown({ value, options, onChange, disabled, placeholder }) {
   const [open, setOpen] = useState(false);
-  // `mounted` keeps the menu in the DOM slightly past `open` turning false, so
-  // its close transition (opacity/transform) has time to play instead of the
-  // menu just vanishing on the same frame the click is registered.
   const [mounted, setMounted] = useState(false);
   const [hover, setHover] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -53,8 +126,6 @@ function SchemaDropdown({ value, options, onChange, disabled, placeholder }) {
   const openMenu = () => {
     clearTimeout(closeTimerRef.current);
     setMounted(true);
-    // Mount closed first, then flip to open on the next frame so the browser
-    // has a "from" state to transition out of instead of starting at "open".
     requestAnimationFrame(() => requestAnimationFrame(() => setOpen(true)));
   };
 
@@ -66,10 +137,6 @@ function SchemaDropdown({ value, options, onChange, disabled, placeholder }) {
 
   useEffect(() => () => clearTimeout(closeTimerRef.current), []);
 
-  // The trigger lives inside a narrow, overflow-clipped table cell, so the open
-  // menu can't be a normal absolutely-positioned child (it gets clipped by the
-  // cell and squeezed to the column's width). Portal it to <body> instead and
-  // compute its position from the trigger's real screen position.
   useLayoutEffect(() => {
     if (!mounted) return undefined;
 
@@ -271,8 +338,6 @@ function SchemaDropdownOption({ label, selected, muted, onClick }) {
   );
 }
 
-// Matches the "Any other..." free-text reveal used for conditionalText fields
-// (e.g. innovative-method "methodOther" input, StandardMyAppraisal.jsx:2151).
 const conditionalTextStyle = {
   width: "100%",
   height: 30,
@@ -286,10 +351,6 @@ const conditionalTextStyle = {
   boxSizing: "border-box",
 };
 
-// No table-cell checkbox exists anywhere in the current hardcoded forms to copy —
-// the only precedent is the summary declaration checkbox (StandardMyAppraisal.jsx:3427).
-// This adapts that same accentColor/sizing to a table-cell context; flag for review
-// once a real "checkbox" field shows up in a live schema response.
 function SchemaCheckbox({ checked, onChange, disabled, accent = "#2563eb" }) {
   return (
     <input
@@ -302,8 +363,6 @@ function SchemaCheckbox({ checked, onChange, disabled, accent = "#2563eb" }) {
   );
 }
 
-// Role-specific reviewer score input, matching DirectorInput (ReviewerInput.jsx)
-// and HodInput (Inputs.jsx) styling exactly (border/shadow color keyed by role).
 const REVIEW_ROLE_STYLE = {
   hod: { border: "#6366f1", shadow: "rgba(99,102,241,0.08)", th: TH_HOD, tds: TDS_HOD },
   center_head: { border: "#6366f1", shadow: "rgba(99,102,241,0.08)", th: TH_HOD, tds: TDS_HOD },
@@ -360,8 +419,6 @@ export function SchemaFieldCell({ field, value, onChange, mode = "self", readOnl
   }
 
   if (isReview) {
-    // Review mode never edits the faculty's own data — always read-only display,
-    // matching every Director*/Hod* PartA-D reviewer view (e.g. DirectorLecturesTable.jsx).
     if (type === "file") return <ViewCell id={docId} docs={docs} />;
     if (type === "checkbox") return <SchemaCheckbox checked={value} disabled />;
     return <RO val={value} center={center} />;
@@ -395,18 +452,18 @@ export function SchemaFieldCell({ field, value, onChange, mode = "self", readOnl
       return (
         <>
           <SchemaDropdown
-            value={value?.selected}
+            value={value?.selected ?? (typeof value === "string" ? value : "")}
             options={field?.options}
-            onChange={(v) => onChange?.({ ...value, selected: v })}
+            onChange={(v) => onChange?.(typeof value === "object" ? { ...value, selected: v } : { selected: v, extra: "" })}
             disabled={disabled}
             placeholder={field?.label ? `Select ${field.label}` : "Select"}
           />
-          {value?.selected === field?.triggerValue && (
+          {(value?.selected === field?.triggerValue || value === field?.triggerValue) && (
             <input
               type="text"
               value={value?.extra || ""}
               disabled={disabled}
-              onChange={(e) => onChange?.({ ...value, extra: e.target.value })}
+              onChange={(e) => onChange?.(typeof value === "object" ? { ...value, extra: e.target.value } : { selected: value, extra: e.target.value })}
               placeholder={field?.extraLabel || ""}
               style={conditionalTextStyle}
             />
@@ -427,61 +484,60 @@ export function SchemaFieldCell({ field, value, onChange, mode = "self", readOnl
 
 /**
  * Renders the per-row grid for a section's single `type: "table"` field.
- * Mirrors the exact table shell used across StandardMyAppraisal.jsx sections:
- * <table style={T]}> / <thead><th style={TH}>…</th></thead> / alternating row
- * background / SN column / RowButtons below (delete removes only the last row).
  */
-function SchemaTableField({ field, rows, onRowsChange, mode, reviewerRole, reviewerLabel, reviewMax, rowDisabled, docs, setDocs, locked, previousReviewers = [] }) {
+export function SchemaTableField({
+  field,
+  rows,
+  onRowsChange,
+  mode = "self",
+  reviewerRole,
+  reviewerLabel,
+  reviewMax,
+  rowDisabled,
+  docs,
+  setDocs,
+  locked,
+  previousReviewers = [],
+}) {
   const rawColumns = field?.columns || [];
   const isReview = mode === "review";
-  // Rule: a "file" column always gets an automatic read-only "View Docs" column
-  // immediately to its right, matching the built-in appraisal forms' Attachment/View
-  // Docs pairing. Applies to every table in the dynamic (custom-schema) form.
-  //
-  // In review mode, the original file column itself is dropped from what renders —
-  // a reviewer only ever needs "View Docs" to open the attachment; keeping both
-  // showed two document-shaped cells for the same one file, which read as two
-  // clickable buttons. Faculty's own fill-in view (mode="self") keeps both, since
-  // that original column is where they actually upload.
   const columns = rawColumns.flatMap((col) => col.type === "file"
-    ? (isReview ? [{ name: `${col.name}__viewDocs`, isAutoViewDocs: true, sourceColumn: col }]
-      : [col, { name: `${col.name}__viewDocs`, isAutoViewDocs: true, sourceColumn: col }])
+    ? (isReview ? [{ name: `${col.name || col.key}__viewDocs`, isAutoViewDocs: true, sourceColumn: col }]
+      : [col, { name: `${col.name || col.key}__viewDocs`, isAutoViewDocs: true, sourceColumn: col }])
     : [col]);
   const safeRows = Array.isArray(rows) ? rows : [];
 
   const blankRow = () => {
     const row = {};
     rawColumns.forEach((col) => {
-      row[col.name] = col.type === "checkbox" ? false : "";
+      row[col.name || col.key] = col.type === "checkbox" ? false : "";
     });
     return row;
   };
 
   const setCell = (rowIndex, colName, value) => {
     const next = safeRows.map((r, i) => (i === rowIndex ? { ...r, [colName]: value } : r));
-    onRowsChange(next);
+    onRowsChange?.(next);
   };
 
   const setReview = (rowIndex, value) => {
     const next = safeRows.map((r, i) => (i === rowIndex ? { ...r, [`review_${reviewerRole}`]: value } : r));
-    onRowsChange(next);
+    onRowsChange?.(next);
   };
 
-  const addRow = () => onRowsChange([...safeRows, blankRow()]);
-  const deleteLastRow = () => onRowsChange(safeRows.length > 1 ? safeRows.slice(0, -1) : safeRows);
+  const addRow = () => onRowsChange?.([...safeRows, blankRow()]);
+  const deleteLastRow = () => onRowsChange?.(safeRows.length > 1 ? safeRows.slice(0, -1) : safeRows);
 
   const scoreColumn = columns.find((c) => c.type === "computed" || c.type === "number" || c.type === "integer");
   const roleStyle = REVIEW_ROLE_STYLE[reviewerRole] || REVIEW_ROLE_STYLE.director;
   const snWidth = field?.autoSerial ? 30 : 0;
   const dataColWidth = columns.length ? `calc((100% - ${snWidth}px) / ${columns.length})` : undefined;
 
-  // Rule: whenever the table has a configured max marks, an automatic "Total Score"
-  // footer bar appears, summing every number/integer column across all rows.
   const showTotal = !isReview && Number(field?.maxMarks) > 0 && columns.length > 0;
   const totalScore = showTotal
     ? safeRows.reduce((rowSum, row) => rowSum + rawColumns.reduce((sum, col) => {
         if (!["number", "integer"].includes(col.type)) return sum;
-        const value = Number(row[col.name]);
+        const value = Number(row[col.name || col.key]);
         return sum + (Number.isFinite(value) ? value : 0);
       }, 0), 0)
     : 0;
@@ -493,8 +549,8 @@ function SchemaTableField({ field, rows, onRowsChange, mode, reviewerRole, revie
           <tr>
             {field?.autoSerial && <th style={{ ...TH, width: 30, minWidth: 30, maxWidth: 30 }}>SN</th>}
             {columns.map((col) => (
-              <th key={col.name} style={{ ...TH, width: dataColWidth }}>
-                {col.isAutoViewDocs ? "View Docs" : (col.label || col.name)}
+              <th key={col.name || col.key} style={{ ...TH, width: dataColWidth }}>
+                {col.isAutoViewDocs ? "View Docs" : (col.label || col.name || col.key)}
               </th>
             ))}
             {isReview && previousReviewers.map((reviewer) => {
@@ -512,27 +568,25 @@ function SchemaTableField({ field, rows, onRowsChange, mode, reviewerRole, revie
               <tr key={i} style={i % 2 === 1 ? { background: "#f8fafc" } : {}}>
                 {field?.autoSerial && <td style={{ ...TDC, width: 30, minWidth: 30, maxWidth: 30 }}>{i + 1}</td>}
                 {columns.map((col) => {
+                  const colKey = col.name || col.key;
                   if (col.isAutoViewDocs) {
                     return (
-                      <td key={col.name} style={{ ...TDC, width: dataColWidth }}>
-                        {/* Must match the faculty-side upload docId scheme exactly
-                            (AssignedSchemaPreview.jsx: `${field.key}-${colKey}-${rowIndex}`,
-                            no section-code prefix) or previously uploaded files won't resolve. */}
-                        <ViewCell id={`${field.key}-${col.sourceColumn.name}-${i}`} docs={docs} />
+                      <td key={colKey} style={{ ...TDC, width: dataColWidth }}>
+                        <ViewCell id={`${field.key || field.id}-${col.sourceColumn.name || col.sourceColumn.key}-${i}`} docs={docs} />
                       </td>
                     );
                   }
                   const isScoreCol = col === scoreColumn;
                   return (
-                    <td key={col.name} style={{ ...(isScoreCol ? TDS : col.type === "number" || col.type === "computed" ? TDC : TD), width: dataColWidth }}>
+                    <td key={colKey} style={{ ...(isScoreCol ? TDS : col.type === "number" || col.type === "computed" ? TDC : TD), width: dataColWidth }}>
                       <SchemaFieldCell
-                        field={{ ...col, key: col.name, maxMarks: col.maxMarks }}
-                        value={row[col.name]}
-                        onChange={(v) => setCell(i, col.name, v)}
+                        field={{ ...col, key: colKey, maxMarks: col.maxMarks }}
+                        value={row[colKey]}
+                        onChange={(v) => setCell(i, colKey, v)}
                         mode={mode}
                         readOnly={locked}
                         center={isScoreCol || col.type === "number" || col.type === "computed"}
-                        docId={`${field.key}-${col.name}-${i}`}
+                        docId={`${field.key || field.id}-${colKey}-${i}`}
                         docs={docs}
                         setDocs={setDocs}
                       />
@@ -541,7 +595,7 @@ function SchemaTableField({ field, rows, onRowsChange, mode, reviewerRole, revie
                 })}
                 {isReview && previousReviewers.map((reviewer) => {
                   const prevStyle = REVIEW_ROLE_STYLE[reviewer.role] || REVIEW_ROLE_STYLE.director;
-                  const rowScores = reviewer.sectionScores?.[field?.sectionCode];
+                  const rowScores = reviewer.sectionScores?.[field?.sectionCode || field?.key];
                   const value = Array.isArray(rowScores) ? rowScores[i] : undefined;
                   return <td key={reviewer.role} style={prevStyle.tds}>{value === undefined || value === null || value === '' ? '—' : value}</td>;
                 })}
@@ -575,49 +629,92 @@ function SchemaTableField({ field, rows, onRowsChange, mode, reviewerRole, revie
 }
 
 /**
- * Top-level entry point: renders one section (its singular fields, if any,
- * followed by its row-table, if it has one) inside the standard SectionCard
- * shell used by every existing part of the form.
+ * Main SchemaSectionTable Component
+ * Drives rendering of any PBAS form section entirely by the backend schema definition.
  */
 export default function SchemaSectionTable({
   section,
   mode = "self",
+  form = {},
+  onSectionDataChange,
   values = {},
   onValuesChange,
-  rows = [],
-  onRowsChange,
+  rows: rowsProp,
+  onRowsChange: onRowsChangeProp,
   sectionScore,
-  reviewerRole,
+  reviewerRole = "hod",
   reviewerLabel,
   reviewMax,
   rowDisabled,
-  docs,
-  setDocs,
+  docs = {},
+  setDocs = () => {},
   locked = false,
   accent = "#4f46e5",
   previousReviewers = [],
+  previousRoles = [],
+  reviewData = {},
+  onReviewDataChange,
+  academicYear = "",
 }) {
-  const fields = section?.fields || [];
-  const tableField = fields.find((f) => f.type === "table");
+  if (!section || section.active === false) return null;
+
+  const sectionKey = section.section_key || section.sectionKey || section.code || "";
+  const partKey = section.part?.toLowerCase().replace(/\s+/g, "") || "parta";
+  const sectionAccent = accent || PART_ACCENTS[partKey] || "#4f46e5";
+
+  const fields = section.fields || [];
+  const tableField = fields.find((f) => f.type === "table") || {
+    key: sectionKey,
+    id: sectionKey,
+    label: section.title,
+    type: "table",
+    columns: fields,
+    autoSerial: section.autoSerial !== false,
+    requireCompleteRows: Boolean(section.requireCompleteRows || section.require_complete_rows),
+  };
   const scalarFields = fields.filter((f) => f.type !== "table");
-  const sectionMax = section?.maxMarks ?? section?.max_marks;
+
+  // Determine rows based on either direct prop or from `form` object
+  const rows = useMemo(() => {
+    if (Array.isArray(rowsProp)) return rowsProp;
+    const raw = form[sectionKey] ?? form[section.code] ?? form[tableField.key];
+    if (Array.isArray(raw)) return raw.length ? raw : [{}];
+    if (raw && typeof raw === "object") return [raw];
+    return [{}];
+  }, [rowsProp, form, sectionKey, section.code, tableField.key]);
+
+  const handleRowsChange = (nextRows) => {
+    if (onRowsChangeProp) {
+      onRowsChangeProp(nextRows);
+    }
+    if (onSectionDataChange) {
+      const calculatedTotal = calculateSectionTotal(section, nextRows);
+      onSectionDataChange(sectionKey, nextRows, calculatedTotal);
+    }
+  };
+
+  const calculatedScore = sectionScore !== undefined ? sectionScore : calculateSectionTotal(section, rows);
+  const sectionMax = section.maxMarks ?? section.max_marks;
 
   return (
     <SC
-      title={section?.title || section?.label}
-      accent={accent}
-      scoreBadge={sectionScore !== undefined ? `${sectionScore}${sectionMax !== undefined ? ` / ${sectionMax}` : ""}` : undefined}
+      title={section.title || section.label}
+      accent={sectionAccent}
+      scoreBadge={calculatedScore !== undefined ? `${calculatedScore}${sectionMax !== undefined ? ` / ${sectionMax}` : ""}` : undefined}
     >
       {scalarFields.map((field) => (
-        <div key={field.id || field.key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div key={field.id || field.key} style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
           <label style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>
             {field.label}
             {field.required && <span style={{ color: "#dc2626" }}> *</span>}
           </label>
           <SchemaFieldCell
             field={field}
-            value={values[field.key]}
-            onChange={(v) => onValuesChange?.({ ...values, [field.key]: v })}
+            value={values[field.key] ?? form[field.key]}
+            onChange={(v) => {
+              onValuesChange?.({ ...values, [field.key]: v });
+              onSectionDataChange?.(field.key, v, calculatedScore);
+            }}
             mode={mode}
             readOnly={locked}
             docId={`${section.code}-${field.key}`}
@@ -631,16 +728,16 @@ export default function SchemaSectionTable({
         <SchemaTableField
           field={tableField}
           rows={rows}
-          onRowsChange={onRowsChange}
+          onRowsChange={handleRowsChange}
           mode={mode}
           reviewerRole={reviewerRole}
           reviewerLabel={reviewerLabel}
-          reviewMax={reviewMax}
+          reviewMax={reviewMax ?? sectionMax}
           rowDisabled={rowDisabled}
           docs={docs}
           setDocs={setDocs}
           locked={locked}
-          previousReviewers={previousReviewers}
+          previousReviewers={previousReviewers.length ? previousReviewers : previousRoles.map((r) => ({ role: r, label: r, sectionScores: reviewData }))}
         />
       )}
     </SC>

@@ -4,9 +4,12 @@ import {
   SCHOOL_OPTIONS,
   UNIVERSITY_SCHOOLS,
   replaceUniversitySchools,
+  getSchoolsByDeanTrack,
+  getSchoolCodesByDeanTrack,
 } from "../src/constants/universityHierarchy.js";
 import {
   canAuthorityReviewProfile,
+  getDeanTrack,
   getReviewChain,
   isPendingReviewStatusFor,
   visiblePreviousReviewRoles,
@@ -110,6 +113,34 @@ const roles = {
   reportingOfficer: { appraisal_role: "reporting_officer" },
 };
 
+assert.equal(DEAN_TRACKS.CISR, "cisr", "DEAN_TRACKS.CISR must be 'cisr'");
+assert.equal(DEAN_TRACKS.ENGINEERING, "engineering", "DEAN_TRACKS.ENGINEERING must be 'engineering'");
+assert.equal(DEAN_TRACKS.NON_ENGINEERING, "non_engineering", "DEAN_TRACKS.NON_ENGINEERING must be 'non_engineering'");
+
+const cisrSchoolObj = UNIVERSITY_SCHOOLS.find((s) => s.code === "CISR");
+assert.ok(cisrSchoolObj, "CISR school must exist in UNIVERSITY_SCHOOLS");
+assert.equal(cisrSchoolObj.deanTrack, DEAN_TRACKS.CISR, "CISR must have deanTrack === DEAN_TRACKS.CISR ('cisr')");
+
+assert.deepEqual(
+  getSchoolCodesByDeanTrack(DEAN_TRACKS.CISR),
+  ["CISR"],
+  "CISR track must contain only CISR"
+);
+assert.equal(
+  getSchoolsByDeanTrack(DEAN_TRACKS.ENGINEERING).some((s) => s.code === "CISR"),
+  false,
+  "CISR must not appear in Engineering track"
+);
+assert.equal(
+  getSchoolsByDeanTrack(DEAN_TRACKS.NON_ENGINEERING).some((s) => s.code === "CISR"),
+  false,
+  "CISR must not appear in Non-Engineering track"
+);
+
+assert.equal(getDeanTrack({ school: "CISR" }), "cisr", "getDeanTrack(CISR) must return 'cisr'");
+assert.equal(getDeanTrack({ school: "Center for Interdisciplinary Studies & Research" }), "cisr", "getDeanTrack for CISR full name must return 'cisr'");
+assert.equal(getDeanTrack({ school: "cisr" }), "cisr", "getDeanTrack('cisr') must return 'cisr'");
+
 assert.equal(SCHOOL_OPTIONS.length, Object.keys(schools).length, "School options must mirror the current dynamic school rows");
 assert.deepEqual(
   SCHOOL_OPTIONS.map((school) => school.value),
@@ -185,7 +216,7 @@ assert.deepEqual(getReviewChain(deanSelf), ["vc"], "Dean self-appraisal must rou
 assert.deepEqual(visiblePreviousReviewRoles("vc", deanSelf), [], "Dean self-appraisal has no previous authority score before VC");
 
 for (const school of UNIVERSITY_SCHOOLS) {
-  const faculty = { appraisal_role: "faculty", school: school.label, department: school.departments?.[0] || "" };
+  const faculty = { appraisal_role: "faculty", school: school.label, department: school.departments?.[0] || school.hodDepartments?.[0] || "" };
   const engineering = school.deanTrack === DEAN_TRACKS.ENGINEERING;
   const directVc = school.deanTrack === DEAN_TRACKS.CISR;
   assert.equal(canAuthorityReviewProfile(roles.engineeringDean, faculty), engineering && !directVc, `Engineering dean visibility mismatch for ${school.code}`);

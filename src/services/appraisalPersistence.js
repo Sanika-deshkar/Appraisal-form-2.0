@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { getSnapshotVersion, setSnapshotVersion } from "./snapshotVersionStore";
 import { isDynamicAppraisalForm, submittedDynamicForm, readDynamicAppraisalResponse } from '../utils/dynamicAppraisalData';
 import { saveDynamicAppraisalDraft, submitDynamicAppraisal } from './dynamicAppraisalPersistence';
 import { storeUserSession } from "../auth/session";
@@ -394,6 +395,9 @@ export const loadAppraisalSnapshot = async ({ facultyEmail, academicYear }) =>{
  const data = await api.get("/appraisal/snapshot", {
  params: { academic_year: academicYear },
  });
+ if (data?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, data.version);
+ }
  return data?.payload ?? data ?? null;
  } catch (err) {
  if ((err?.statusCode || err?.response?.status || err?.status) === 404) return null;
@@ -416,8 +420,10 @@ export const saveAppraisalDraftSection = async ({
 
  if (isDynamicAppraisalForm(form)) return saveDynamicAppraisalDraft({ facultyEmail: email, academicYear, form, docs, totals, submitterProfile, sectionSaveStatus });
 
- return api.put("/appraisal/snapshot", {
+ const expectedVersion = getSnapshotVersion(email, academicYear);
+ const res = await api.put("/appraisal/snapshot", {
  academic_year: academicYear,
+ ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
  payload: {
  form: { ...form, sectionSaveStatus },
  totals,
@@ -426,6 +432,10 @@ export const saveAppraisalDraftSection = async ({
  },
  docs: normalizeDocsMap(docs),
  });
+ if (res?.version != null) {
+   setSnapshotVersion(email, academicYear, res.version);
+ }
+ return res;
 };
 
 export const docsToRows = (docs, facultyEmail, academicYear) =>{
@@ -953,9 +963,31 @@ const normalizeReviewSectionScores = (scores = {}) =>{
 };
 
 const applyReviewToForm = (form = {}, review = {}) =>{
- const role = normalizeRoleForWorkflow(review.reviewer_role || review.reviewerRole || review.role);
- const roleField = REVIEW_FIELD_BY_ROLE[role];
- if (!roleField) return form;
+  const role = normalizeRoleForWorkflow(review.reviewer_role || review.reviewerRole || review.role);
+  if (role === "registrar") {
+    const rawScores = parseMaybeJson(
+      review.section_scores ||
+      review.sectionScores ||
+      review.review_scores ||
+      review.reviewScores ||
+      review.scores ||
+      review,
+    );
+    if (rawScores && typeof rawScores === "object") {
+      const regLeave = rawScores.registrar_part_d_leave_management || rawScores.leave_management || rawScores.leaveManagement;
+      if (Array.isArray(regLeave) && regLeave.length > 0) {
+        return {
+          ...form,
+          leaveManagement: regLeave,
+          leave_management: regLeave,
+          registrar_part_d_leave_management: regLeave,
+        };
+      }
+    }
+    return form;
+  }
+  const roleField = REVIEW_FIELD_BY_ROLE[role];
+  if (!roleField) return form;
 
  const rawScores = parseMaybeJson(
  review.section_scores ||
@@ -1735,14 +1767,27 @@ const normalizeFetchedAppraisal = (data = {}, scope = {}) =>{
  payload?.totals,
  );
 
+ const regRev = reviews.find(r => normalizeRoleForWorkflow(r.reviewer_role || r.reviewerRole || r.role) === "registrar");
+ const regScore = firstPresent(data.registrar_part_d_score, data.registrarPartDScore, regRev?.registrar_part_d_score, regRev?.registrarPartDScore, regRev?.part_d_score, regRev?.partDScore);
+ const regRemarks = firstPresent(data.registrar_part_d_remarks, data.registrarPartDRemarks, regRev?.remarks, regRev?.review_remarks);
+ const regReviewedAt = firstPresent(data.registrar_part_d_reviewed_at, data.registrarPartDReviewedAt, regRev?.reviewed_at);
+ const regSectionScores = parseMaybeJson(regRev?.section_scores) || parseMaybeJson(regRev?.sectionScores);
+ const regLeave = regSectionScores?.registrar_part_d_leave_management || data.registrar_part_d_leave_management || data.registrarPartDLeaveManagement;
+
  return {
- ...directData,
- docs,
- declaration,
- status: declaration?.status || data.status || directData.status,
- workflowStatus: declaration?.status || data.workflowStatus || data.workflow_status || directData.workflowStatus,
- ...(directForm ? { form: { ...directForm, docs } } : {}),
- ...(payload ? { payload: { ...payload, docs, ...(payloadForm ? { form: { ...payloadForm, docs } } : {}) } } : {}),
+   ...directData,
+   docs,
+   declaration,
+   status: declaration?.status || data.status || directData.status,
+   workflowStatus: declaration?.status || data.workflowStatus || data.workflow_status || directData.workflowStatus,
+   partDStatus: data.part_d_status || data.partDStatus || declaration?.part_d_status || directData.partDStatus,
+   registrarPartDScore: regScore !== undefined && regScore !== null && regScore !== "" ? Number(regScore) : directData.registrarPartDScore,
+   registrarPartDRemarks: regRemarks || directData.registrarPartDRemarks,
+   registrarPartDReviewedAt: regReviewedAt || directData.registrarPartDReviewedAt,
+   registrarPartDLeaveManagement: regLeave || directData.registrarPartDLeaveManagement,
+   ...(regLeave && Array.isArray(regLeave) ? { leaveManagement: regLeave, leave_management: regLeave } : {}),
+   ...(directForm ? { form: { ...directForm, docs, ...(regLeave && Array.isArray(regLeave) ? { leaveManagement: regLeave, leave_management: regLeave } : {}) } } : {}),
+   ...(payload ? { payload: { ...payload, docs, ...(payloadForm ? { form: { ...payloadForm, docs, ...(regLeave && Array.isArray(regLeave) ? { leaveManagement: regLeave, leave_management: regLeave } : {}) } } : {}) } } : {}),
  };
 };
 
@@ -1871,8 +1916,10 @@ export const submitAppraisal = async ({
  submitter_profile: submitterProfile || activeProfile,
  };
 
- await api.put("/appraisal/snapshot", {
+ const expectedVersion = getSnapshotVersion(facultyEmail, academicYear);
+ const snapRes = await api.put("/appraisal/snapshot", {
  academic_year: academicYear,
+ ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
  payload: {
  form,
  totals,
@@ -1882,9 +1929,14 @@ export const submitAppraisal = async ({
  },
  docs: normalizeDocsMap(docs),
  });
+ if (snapRes?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, snapRes.version);
+ }
 
+ const nextExpectedVersion = getSnapshotVersion(facultyEmail, academicYear);
  const submitWithWorkflow = {
   ...basePayload,
+  ...(nextExpectedVersion !== undefined ? { expected_version: nextExpectedVersion } : {}),
   totals: legacyTotalsForSubmit(totals),
   status: workflowStatus,
   workflow_status: workflowStatus,
@@ -1894,7 +1946,10 @@ export const submitAppraisal = async ({
  };
 
  try {
- await api.post("/appraisal/submit", submitWithWorkflow);
+ const subRes = await api.post("/appraisal/submit", submitWithWorkflow);
+ if (subRes?.version != null) {
+   setSnapshotVersion(facultyEmail, academicYear, subRes.version);
+ }
  } catch (err) {
  const canRetry = [400, 422, 500].includes(err?.response?.status || err?.statusCode);
  if (!canRetry) throw err;

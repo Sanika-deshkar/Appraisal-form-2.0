@@ -10,7 +10,7 @@ import { fetchPartDRegistrarQueue, submitPartDRegistrarReview } from "../../../s
 import { getActiveAcademicYear } from "../../../auth/session";
 import { roleLabel } from "../../../utils/hierarchy";
 import AppraisalHeaderImage from "../../../components/AppraisalHeaderImage";
-import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, getSchoolByValue, normalizeHierarchyText, schoolVisualMeta } from "../../../constants/universityHierarchy";
+import { DEAN_TRACKS, UNIVERSITY_SCHOOLS, getSchoolByValue, isCisrSchool, normalizeHierarchyText, schoolVisualMeta } from "../../../constants/universityHierarchy";
 import { useSchools } from "../../../services/schoolsService";
 
 // Registrar-only queue for Part D (Leave & Attendance) of teaching-staff forms (Faculty/HOD/
@@ -98,6 +98,7 @@ const schoolIdForPartDItem = (item = {}) => {
   const normalizedSchool = normalizeHierarchyText(schoolValue);
   if (normalizedSchool === "engineering") return "engineering";
   if (normalizedSchool === "non engineering" || normalizedSchool === "nonengineering" || normalizedSchool === "non_engineering") return "non_engineering";
+  if (normalizedSchool === "cisr" || isCisrSchool(schoolValue)) return "cisr";
 
   const school = getSchoolByValue(schoolValue);
   return school?.code ? school.code.toLowerCase() : "";
@@ -246,16 +247,23 @@ export default function TeachingPartDReviewDashboard({ accent = "#155e75", acade
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (selected && isPartDReviewed(selected)) {
-        setScore(partDScoreForInput(selected));
-        setRemarks(selected.registrarPartDRemarks || selected.registrar_part_d_remarks || "");
+      if (selected) {
+        const initialLeave = selected.leaveManagement || selected.leave_management || [];
+        setLeaveRows(JSON.parse(JSON.stringify(initialLeave)));
+        if (isPartDReviewed(selected)) {
+          setScore(partDScoreForInput(selected));
+          setRemarks(selected.registrarPartDRemarks || selected.registrar_part_d_remarks || "");
+        } else {
+          setScore("");
+          setRemarks("");
+        }
       } else {
+        setLeaveRows([]);
         setScore("");
         setRemarks("");
       }
       setSaveError("");
       setEditing(false);
-      setLeaveRows(selected?.leaveManagement || selected?.leave_management || []);
     }, 0);
     return () => clearTimeout(timer);
   }, [
@@ -285,17 +293,18 @@ export default function TeachingPartDReviewDashboard({ accent = "#155e75", acade
         academicYear,
         score,
         remarks,
-        ...(editing ? { leaveManagement: leaveRows } : {}),
+        ...(editing || leaveRows.length ? { leaveManagement: leaveRows, leave_management: leaveRows } : {}),
         subjectProfile: selected,
       });
       const reviewedItem = {
         ...selected,
+        leaveManagement: leaveRows,
+        leave_management: leaveRows,
         partDStatus: "released",
         hasRegistrarPartDScore: true,
         registrarPartDScore: Number(score),
         registrarPartDRemarks: remarks,
         registrarPartDReviewedAt: new Date().toISOString(),
-        ...(editing ? { leaveManagement: leaveRows, leave_management: leaveRows } : {}),
       };
       setItems((currentItems) => currentItems.map((item) => (
         item.id === selected.id ? reviewedItem : item
