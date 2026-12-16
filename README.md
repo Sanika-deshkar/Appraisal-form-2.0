@@ -195,9 +195,11 @@ docker run -p 8080:8080 faculty-appraisal-frontend
 ## Configuration Notes
 
 - App-level constants such as default academic year and portal name are defined in `src/constants/formConfig.js`.
-- University schools, dean tracks, department routing, and aliases are shaped by `src/constants/universityHierarchy.js`, but the actual school/department list is not hardcoded there — it's fetched live from the backend and is admin/Director-configurable, so treat that file as the schema/helpers, not the source of truth for what schools currently exist.
-- Form-type routing is defined in `src/constants/formRouting.js`.
+- `src/constants/universityHierarchy.js` shapes university schools, dean tracks, department routing, and aliases, while the live school/department catalog is fetched from the backend.
+- Form-type routing is defined in `src/constants/formRouting.js` (including Dynamic Form Builder schemas).
 - API communication is centralized through `src/services/api.js`.
+- Scheduled server maintenance alerts (top marquee banner + OS desktop popup) live in `src/components/common/MaintenanceBanner.jsx`.
+- Stale-tab overwrite protection (optimistic concurrency locking, `HTTP 409 Conflict`) is tracked per tab in `src/utils/snapshotVersionStore.js`.
 - Full appraisal report generation is handled in `src/utils/fullFormReport.js`.
 
 ## Quality Checks

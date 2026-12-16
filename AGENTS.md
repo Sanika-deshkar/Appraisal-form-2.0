@@ -2,7 +2,7 @@
 
 This repository is the React 19 + Vite 8 user-facing portal for PBAS (`https://pbas.dypiu.ac.in`), serving Faculty, HOD, Director, Dean, Center Head, Reporting Officer, Registrar, Vice Chancellor, and Non-Teaching Staff.
 
-> For full 3-repo architecture, Agile engineering workflow, VM deployment runbook, dynamic form builder & multi-year preservation rules, and backend security invariants, see `Faculty_appraisal/Docs/HANDOVER_GUIDE.md`, `Faculty_appraisal/Docs/DYNAMIC_FORM_BUILDER_GUIDE.md`, and `Faculty_appraisal/Docs/TESTING_AND_DEPLOYMENT_RUNBOOK.md`.
+> For the full 4-repo architecture (`Faculty_appraisal`, `pbas_admin`, `Appraisal-form-2.0`, `Faculty_appraisal_Analytics`), Agile engineering workflow, VM deployment runbook, dynamic form builder & multi-year preservation rules, and backend security invariants, see `Faculty_appraisal/Docs/HANDOVER_GUIDE.md`, `Faculty_appraisal/Docs/DYNAMIC_FORM_BUILDER_GUIDE.md`, and `Faculty_appraisal/Docs/TESTING_AND_DEPLOYMENT_RUNBOOK.md`.
 
 ---
 
@@ -13,6 +13,9 @@ This repository is the React 19 + Vite 8 user-facing portal for PBAS (`https://p
 - `src/features/faculty-appraisal/` — Standard, Creative (Media & Design), and dynamic schema appraisal forms.
 - `src/pages/dashboards/` — Role-specific dashboards (`HOD`, `Director`, `Dean`, `VC`, `Registrar`, `Reporting Officer`, `NonTeachingStaff`).
 - `src/pages/Signup.jsx` & `src/components/dashboard/CreateHodForm.jsx` — Auth registration flows (see Security Note below).
+- `src/components/common/MaintenanceBanner.jsx` — Polls `GET /api/v1/maintenance/status` to render a top scrolling maintenance countdown marquee and trigger OS desktop/side notifications warning online faculty to save work before server restarts.
+- `src/utils/snapshotVersionStore.js` — Per-tab in-memory optimistic locking version store (`expected_version`) that prevents stale browser tabs from silently overwriting newer saves (handles backend `HTTP 409 Conflict` with a clean reload prompt).
+- **Future Analytics Button Hook:** The backend already exposes `GET /api/v1/analytics-access/me` returning `{ allowed, role, scope, school, department }` so leadership dashboards (`VC`, `Dean`, `Director`) can conditionally show an Analytics launch button (`#token=`) later with zero backend changes.
 
 ---
 
